@@ -35,7 +35,7 @@ jobs:
           ./gradlew --version
 
       - name: Build with Gradle Wrapper
-        run: ./gradlew build --stacktrace --console=plain
+        run: ./gradlew build --console=plain 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
 
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
@@ -44,12 +44,18 @@ jobs:
           path: build/libs/*.jar
           if-no-files-found: error
 
+      - name: Show compile errors only
+        if: failure()
+        run: grep -E -A3 "error:|What went wrong" build.log | head -150 || true
+
       - name: Upload reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: build-reports
-          path: build/reports/
+          path: |
+            build/reports/
+            build.log
           if-no-files-found: ignore
 
       - name: Publish GitHub Release
