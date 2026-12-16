@@ -11,7 +11,7 @@ import java.util.*;
 
 /** Mind-controlled mobs and shadow clones. */
 public final class AllyManager {
-    public record AllyInfo(UUID owner, long expire, boolean clone) { }
+    public record AllyInfo(UUID owner, long expire, boolean isClone) { }
     public static final Map<UUID, AllyInfo> ALLIES = new HashMap<>();
 
     public static void tick(MinecraftServer s) {
@@ -27,7 +27,7 @@ public final class AllyManager {
             }
             if (e == null || !e.isAlive()) { it.remove(); continue; }
             if (where.getGameTime() >= a.expire()) {
-                if (a.clone()) e.discard();
+                if (a.isClone()) e.discard();
                 it.remove();
                 continue;
             }

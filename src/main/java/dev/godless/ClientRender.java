@@ -157,12 +157,9 @@ public final class ClientRender {
     public static void renderLevel(RenderLevelStageEvent e) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
-        switch (e.getStage()) {
-            case AFTER_ENTITIES -> renderDecals(e, mc);
-            case AFTER_TRANSLUCENT_BLOCKS -> renderOmni(e, mc);
-            case AFTER_PARTICLES -> renderHeld(e);
-            default -> { }
-        }
+        // Stage is a class (not an enum) in Forge 1.20.1, so compare instances
+        if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) renderDecals(e, mc);
+        else if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) { renderOmni(e, mc); renderHeld(e); }
     }
 
     /** Burnt black silhouette of the erased mob: its real model, flattened onto the wall/floor and drawn pure black. */

@@ -18,7 +18,7 @@ public final class GodlessConfig {
         MODIFY_WORLD = b.comment("Allow powers to break/place blocks and explode").define("powersModifyWorld", true);
         ALLOW_ON_PLAYERS = b.comment("Allow offensive powers on other players (PvP)").define("allowPowersOnPlayers", true);
         DISABLED = b.comment("Power ids to disable, e.g. [\"apocalypse\", \"void\"]")
-                .defineList("disabledPowers", List.of(), o -> o instanceof String);
+                .<String>defineList("disabledPowers", List.<String>of(), o -> o instanceof String);
         SPEC = b.build();
     }
 }

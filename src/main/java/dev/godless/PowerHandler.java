@@ -18,7 +18,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.enchantment.FrostWalkerEnchantment;
+import net.minecraft.world.item.enchantment.FrostWalkerEnchantment;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.*;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -687,7 +687,7 @@ public final class PowerHandler {
         BlockPos o = p.blockPosition();
         ItemStack bone = new ItemStack(Items.BONE_MEAL, 64);
         for (BlockPos bp : BlockPos.betweenClosed(o.offset(-8, -2, -8), o.offset(8, 3, 8)))
-            BoneMealItem.applyBonemeal(bone, lv, bp.immutable());
+            BoneMealItem.applyBonemeal(bone, lv, bp.immutable(), p);
         particles(lv, ParticleTypes.HAPPY_VILLAGER, p.position().add(0, 1, 0), 80, 4, 0.1);
     }
 
