@@ -1,0 +1,22 @@
+{
+ "display": {
+  "icon": {
+   "item": "minecraft:dirt"
+  },
+  "title": {
+   "translate": "advancement.godless.terra"
+  },
+  "description": {
+   "translate": "advancement.godless.terra.desc"
+  },
+  "frame": "goal",
+  "show_toast": true,
+  "announce_to_chat": false
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "godless:root"
+}

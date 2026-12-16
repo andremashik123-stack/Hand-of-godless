@@ -6,6 +6,7 @@ license="MIT"
 modId="godless"
 version="1.0.0"
 displayName="Hand of Godless"
+displayTest="IGNORE_SERVER_VERSION"
 description='''Godlike powers: celestial, time, reality, matter, telekinesis, void and more. Includes the Prison.'''
 
 [[dependencies.godless]]

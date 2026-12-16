@@ -1,0 +1,22 @@
+{
+ "display": {
+  "icon": {
+   "item": "minecraft:nether_star"
+  },
+  "title": {
+   "translate": "advancement.godless.root"
+  },
+  "description": {
+   "translate": "advancement.godless.root.desc"
+  },
+  "frame": "task",
+  "show_toast": true,
+  "announce_to_chat": false,
+  "background": "minecraft:textures/gui/advancements/backgrounds/stone.png"
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ }
+}

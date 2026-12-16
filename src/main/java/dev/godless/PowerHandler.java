@@ -52,6 +52,12 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeMod;
 import org.joml.Vector3f;
 
+import net.minecraft.advancements.Advancement;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.registries.ForgeRegistries;
+
 import java.util.*;
 
 /** Server-side logic of every power. Keys: 0 = R, 1 = G, 2 = H (press / hold). */
@@ -87,6 +93,9 @@ public final class PowerHandler {
         }
         p.giveExperienceLevels(-cost);
         PowerData.unlock(p, pw);
+        grant(p, "root");
+        grant(p, pw.id());
+        if (PowerData.mask(p) == (1 << Power.values().length) - 1) grant(p, "master");
         PowerData.tag(p).putInt("sel", idx);
         PowerData.sync(p);
     }
@@ -205,7 +214,7 @@ public final class PowerHandler {
             case CLONES -> { if (a == 0 && spend(p, 120)) clones(p, lv); }
             case LIFE -> { if (a == 0 && spend(p, 70)) life(p, lv); }
             case OMNI -> { if (a == 0 && spend(p, 40)) omni(p, lv); }
-            case SCALE -> { if (a == 0) setGiant(p, !t.getBoolean("giant")); }
+            case SCALE -> scale(p, a);
             case APOCALYPSE -> { if (a == 0 && spend(p, 250)) apocalypse(p, lv); }
             case PRISON -> prison(p, lv, t, a);
             default -> { }
@@ -257,13 +266,15 @@ public final class PowerHandler {
         }
         if (t.getBoolean("phase")) {
             p.fallDistance = 0;
+            p.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 10, 4, false, false, false));
             if (!spend(p, 0.5f)) disablePhase(p);
         }
-        if (t.getBoolean("giant")) {
+        float sc = ScaleState.get(p);
+        if (sc != 1f) {
             AttributeInstance ai = p.getAttribute(Attributes.ATTACK_DAMAGE);
-            if (ai != null && ai.getModifier(GIANT) == null) setGiant(p, true);
-            if (!spend(p, 0.2f)) setGiant(p, false);
-            else if (p.tickCount % 10 == 0) p.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 30, 9, false, false, false));
+            if (sc > 1f && ai != null && ai.getModifier(GIANT) == null) applyScale(p, sc);
+            if (!spend(p, 0.2f)) applyScale(p, 1f);
+            else if (sc > 1f && p.tickCount % 10 == 0) p.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 30, 9, false, false, false));
         }
         if (t.getBoolean("frost")) {
             if (spend(p, 0.2f)) FrostWalkerEnchantment.onEntityMoved(p, lv, p.blockPosition(), 2);
@@ -288,18 +299,17 @@ public final class PowerHandler {
 
     private static void celestial(ServerPlayer p, ServerLevel lv, CompoundTag t, int a) {
         if (a == 0) {
-            if (t.getBoolean("cel") || !spend(p, 50)) return;
-            long dt = lv.getDayTime();
-            t.putBoolean("cel", true);
-            t.putLong("celT", dt);
-            lv.setDayTime(dt - (dt % 24000) + 18000); // sky goes dark while the body is in your hand
+            if (t.getInt("cel") != 0 || !spend(p, 50)) return;
+            t.putInt("cel", (lv.getDayTime() % 24000) < 12000 ? 1 : 2); // 1 = Sun in hand, 2 = Moon in hand (client hides it and darkens the sky)
             particles(lv, ParticleTypes.END_ROD, p.getEyePosition().add(p.getLookAngle()), 40, 0.4, 0.05);
-        } else if (a == 1 && t.getBoolean("cel")) {
+            PowerData.sync(p);
+        } else if (a == 1 && t.getInt("cel") != 0) {
             Vec3 at = aim(p, 200);
-            lv.explode(p, at.x, at.y, at.z, 14f, world() ? Level.ExplosionInteraction.TNT : Level.ExplosionInteraction.NONE);
+            lv.explode(p, at.x, at.y, at.z, (float) (14 * m(p, Power.CELESTIAL)),
+                    world() ? Level.ExplosionInteraction.TNT : Level.ExplosionInteraction.NONE);
             particles(lv, ParticleTypes.EXPLOSION_EMITTER, at, 3, 4, 0);
-            lv.setDayTime(t.getLong("celT"));
-            t.putBoolean("cel", false);
+            t.putInt("cel", 0);
+            PowerData.sync(p);
         }
     }
 
@@ -394,7 +404,8 @@ public final class PowerHandler {
         Vec3 eye = p.getEyePosition().add(0, -0.1, 0), look = p.getLookAngle();
         Set<LivingEntity> hit = new HashSet<>();
         DustParticleOptions red = new DustParticleOptions(new Vector3f(1f, 0.05f, 0.05f), 0.8f);
-        for (double d = 1; d <= 40; d += 0.5) {
+        double len = 40 * m(p, Power.HEAT);
+        for (double d = 1; d <= len; d += 0.5) {
             Vec3 pt = eye.add(look.scale(d));
             BlockPos bp = BlockPos.containing(pt);
             BlockState bs = lv.getBlockState(bp);
@@ -405,16 +416,32 @@ public final class PowerHandler {
                 if (world()) lv.destroyBlock(bp, true);
             } else if (!bs.getCollisionShape(lv, bp).isEmpty()) break;
         }
-        for (LivingEntity e : hit) { e.hurt(lv.damageSources().playerAttack(p), 6f); e.setSecondsOnFire(4); }
+        for (LivingEntity e : hit) { e.hurt(lv.damageSources().playerAttack(p), 6f * (float) m(p, Power.HEAT)); e.setSecondsOnFire(4); }
     }
 
     private static void voidErase(ServerPlayer p, ServerLevel lv) {
         LivingEntity e = target(p, 40);
         if (e == null || !spend(p, 30)) return;
-        BlockPos b = e.blockPosition().below();
-        BlockState bs = lv.getBlockState(b);
-        // Placeholder "shadow": a black block under the mob. Swap for a custom decal block later.
-        if (world() && !bs.isAir() && bs.getDestroySpeed(lv, b) >= 0) lv.setBlockAndUpdate(b, Blocks.BLACK_CONCRETE.defaultBlockState());
+        ResourceLocation type = ForgeRegistries.ENTITY_TYPES.getKey(e.getType());
+        Vec3 c = e.position().add(0, e.getBbHeight() / 2, 0);
+        BlockHitResult h = lv.clip(new ClipContext(c, c.add(p.getLookAngle().scale(8)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e));
+        double x = 0, y = 0, z = 0;
+        int nx = 0, ny = 0, nz = 0;
+        boolean ok = false;
+        if (h.getType() == HitResult.Type.BLOCK && h.getDirection().getAxis().isHorizontal()) {
+            Direction d = h.getDirection();
+            x = h.getLocation().x; z = h.getLocation().z; y = e.getY();
+            nx = d.getStepX(); nz = d.getStepZ(); ok = true;
+        } else {
+            BlockHitResult fl = lv.clip(new ClipContext(e.position().add(0, 0.5, 0), e.position().add(0, -3, 0),
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e));
+            if (fl.getType() == HitResult.Type.BLOCK) { x = e.getX(); y = fl.getLocation().y + 0.01; z = e.getZ(); ny = 1; ok = true; }
+        }
+        if (ok && type != null) {
+            final double fx = x, fy = y, fz = z;
+            Net.CH.send(PacketDistributor.NEAR.with(() -> new PacketDistributor.TargetPoint(fx, fy, fz, 128, lv.dimension())),
+                    new Net.ShadowPkt(lv.dimension().location().toString(), type, x, y, z, e.getYRot(), nx, ny, nz));
+        }
         particles(lv, ParticleTypes.SQUID_INK, e.position().add(0, 1, 0), 40, 0.4, 0.05);
         erase(lv, e);
     }
@@ -459,7 +486,8 @@ public final class PowerHandler {
         if (e == null || !spend(p, 40)) return;
         particles(lv, ParticleTypes.FLAME, e.position().add(0, 1, 0), 60, 0.5, 0.1);
         if (e instanceof Player) {
-            e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 6000, 254)); // 5 min shackled
+            ServerLevel el = (ServerLevel) e.level();
+            CageManager.get(el).create(el, e.blockPosition(), el.getGameTime() + 6000); // 5 min iron cage
         } else {
             e.setSecondsOnFire(30);
             BlockPos bp = e.blockPosition();
@@ -472,7 +500,7 @@ public final class PowerHandler {
         Vec3 c = aim(p, 25);
         boolean inv = t.getBoolean("ginv");
         particles(lv, inv ? ParticleTypes.END_ROD : ParticleTypes.PORTAL, c, 20, 0.6, 0.2);
-        for (Entity e : lv.getEntitiesOfClass(Entity.class, new AABB(c, c).inflate(12),
+        for (Entity e : lv.getEntitiesOfClass(Entity.class, new AABB(c, c).inflate(12 * m(p, Power.GRAVITY)),
                 x -> x != p && !x.isSpectator() && (x instanceof ItemEntity || (x instanceof LivingEntity
                         && !(x instanceof Player && !GodlessConfig.ALLOW_ON_PLAYERS.get()))))) {
             if (inv && e instanceof LivingEntity le) {
@@ -491,25 +519,29 @@ public final class PowerHandler {
         if (t.getBoolean("phase")) { disablePhase(p); return; }
         if (!spend(p, 10)) return;
         t.putBoolean("phase", true);
-        t.putInt("phaseGM", p.gameMode.getGameModeForPlayer().getId());
-        p.setGameMode(GameType.SPECTATOR); // spectator = noclip + invulnerable; avoids client-side hacks
+        setFly(p, true);
+        p.getAbilities().flying = true;
+        p.onUpdateAbilities();
+        PowerData.sync(p); // client sets noPhysics for real noclip
     }
 
     public static void disablePhase(ServerPlayer p) {
         CompoundTag t = PowerData.tag(p);
         if (!t.getBoolean("phase")) return;
         t.putBoolean("phase", false);
-        p.setGameMode(GameType.byId(t.getInt("phaseGM")));
+        p.noPhysics = false;
+        if (!t.getBoolean("elec")) setFly(p, false);
         ServerLevel lv = p.serverLevel();
         if (!lv.noCollision(p)) {
             double y = lv.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getBlockX(), p.getBlockZ());
             tp(p, lv, new Vec3(p.getX(), y, p.getZ()));
         }
+        PowerData.sync(p);
     }
 
     private static void rift(ServerPlayer p, ServerLevel lv, CompoundTag t, int a) {
         if (a == 0 && spend(p, 20)) {
-            BlockHitResult h = look(p, 64);
+            BlockHitResult h = look(p, 64 * m(p, Power.RIFT));
             Vec3 dest;
             if (h.getType() == HitResult.Type.BLOCK) {
                 dest = h.getLocation().add(Vec3.atLowerCornerOf(h.getDirection().getNormal()).scale(0.6));
@@ -557,7 +589,7 @@ public final class PowerHandler {
         } else if (a == 1 && spend(p, 60)) {
             Vec3 c = aim(p, 30);
             Random r = new Random();
-            for (LivingEntity e : lv.getEntitiesOfClass(LivingEntity.class, new AABB(c, c).inflate(8), x -> x != p)) {
+            for (LivingEntity e : lv.getEntitiesOfClass(LivingEntity.class, new AABB(c, c).inflate(8 * m(p, Power.WEATHER)), x -> x != p)) {
                 e.setDeltaMovement((r.nextDouble() - 0.5) * 2, 1.4, (r.nextDouble() - 0.5) * 2);
                 e.hurtMarked = true;
             }
@@ -572,7 +604,8 @@ public final class PowerHandler {
             BlockPos base = h.getBlockPos();
             BlockState st = lv.getBlockState(base);
             if (st.getDestroySpeed(lv, base) < 0) st = Blocks.STONE.defaultBlockState();
-            for (int i = 1; i <= 6; i++) {
+            int hgt = (int) (6 * m(p, Power.TERRA));
+            for (int i = 1; i <= hgt; i++) {
                 BlockPos bp = base.above(i);
                 if (lv.getBlockState(bp).canBeReplaced()) lv.setBlockAndUpdate(bp, st);
             }
@@ -599,7 +632,7 @@ public final class PowerHandler {
         if (a == 0 && spend(p, 50)) {
             if (world()) {
                 BlockPos o = p.blockPosition();
-                for (BlockPos bp : BlockPos.betweenClosed(o.offset(-6, -3, -6), o.offset(6, 3, 6))) {
+                for (BlockPos bp : BlockPos.betweenClosed(o.offset(-(int) (6 * m(p, Power.CRYO)), -3, -(int) (6 * m(p, Power.CRYO))), o.offset((int) (6 * m(p, Power.CRYO)), 3, (int) (6 * m(p, Power.CRYO))))) {
                     BlockState bs = lv.getBlockState(bp);
                     if (bs.is(Blocks.WATER)) lv.setBlockAndUpdate(bp, Blocks.ICE.defaultBlockState());
                     else if (bs.is(Blocks.LAVA)) lv.setBlockAndUpdate(bp, Blocks.OBSIDIAN.defaultBlockState());
@@ -618,7 +651,7 @@ public final class PowerHandler {
         LivingEntity e = target(p, 30);
         if (e == null) return;
         if (a == 0 && e instanceof Mob m && m instanceof Enemy && spend(p, 60)) {
-            AllyManager.ALLIES.put(m.getUUID(), new AllyManager.AllyInfo(p.getUUID(), lv.getGameTime() + 2400, false));
+            AllyManager.ALLIES.put(m.getUUID(), new AllyManager.AllyInfo(p.getUUID(), lv.getGameTime() + (long) (2400 * m(p, Power.MIND)), false));
             m.setTarget(null);
             particles(lv, ParticleTypes.HEART, m.position().add(0, m.getBbHeight() + 0.3, 0), 8, 0.4, 0.1);
         } else if (a == 1 && e instanceof Villager && spend(p, 30)) {
@@ -628,10 +661,12 @@ public final class PowerHandler {
     }
 
     private static void clones(ServerPlayer p, ServerLevel lv) {
-        for (int i = 0; i < 3; i++) {
+        int n = 2 + PowerData.rank(p, Power.CLONES);
+        long dur = (long) (600 * m(p, Power.CLONES));
+        for (int i = 0; i < n; i++) {
             Husk h = EntityType.HUSK.create(lv); // husks don't burn in daylight
             if (h == null) continue;
-            double ang = i * (Math.PI * 2 / 3);
+            double ang = i * (Math.PI * 2 / n);
             h.moveTo(p.getX() + Math.cos(ang) * 2, p.getY(), p.getZ() + Math.sin(ang) * 2);
             for (EquipmentSlot s : EquipmentSlot.values()) {
                 h.setItemSlot(s, p.getItemBySlot(s).copy());
@@ -640,14 +675,15 @@ public final class PowerHandler {
             h.setCustomName(p.getName());
             h.setPersistenceRequired();
             lv.addFreshEntity(h);
-            AllyManager.ALLIES.put(h.getUUID(), new AllyManager.AllyInfo(p.getUUID(), lv.getGameTime() + 600, true));
+            AllyManager.ALLIES.put(h.getUUID(), new AllyManager.AllyInfo(p.getUUID(), lv.getGameTime() + dur, true));
             particles(lv, ParticleTypes.SMOKE, h.position().add(0, 1, 0), 20, 0.3, 0.05);
         }
     }
 
     private static void life(ServerPlayer p, ServerLevel lv) {
+        revivePets(p, lv);
         for (LivingEntity e : lv.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(8),
-                x -> x instanceof Player || (x instanceof TamableAnimal ta && ta.isTame()))) e.heal(10f);
+                x -> x instanceof Player || (x instanceof TamableAnimal ta && ta.isTame()))) e.heal(10f * (float) m(p, Power.LIFE));
         BlockPos o = p.blockPosition();
         ItemStack bone = new ItemStack(Items.BONE_MEAL, 64);
         for (BlockPos bp : BlockPos.betweenClosed(o.offset(-8, -2, -8), o.offset(8, 3, 8)))
@@ -656,16 +692,46 @@ public final class PowerHandler {
     }
 
     private static void omni(ServerPlayer p, ServerLevel lv) {
-        for (LivingEntity e : lv.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(64), x -> x != p))
-            e.addEffect(new MobEffectInstance(MobEffects.GLOWING, 200, 0, false, false, false));
+        double r = 64 * m(p, Power.OMNI);
+        for (LivingEntity e : lv.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(r), x -> x != p))
+            e.addEffect(new MobEffectInstance(MobEffects.GLOWING, 400, 0, false, false, false));
         p.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 400, 0, false, false, false));
+        List<int[]> boxes = new ArrayList<>();
+        int cx = p.getBlockX() >> 4, cz = p.getBlockZ() >> 4;
+        for (int dx = -8; dx <= 8; dx++) for (int dz = -8; dz <= 8; dz++) {
+            LevelChunk ch = lv.getChunkSource().getChunkNow(cx + dx, cz + dz);
+            if (ch == null) continue;
+            for (StructureStart st : ch.getAllStarts().values()) {
+                if (!st.isValid()) continue;
+                BoundingBox b = st.getBoundingBox();
+                boxes.add(new int[]{b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ()});
+            }
+        }
+        Net.CH.send(PacketDistributor.PLAYER.with(() -> p), new Net.OmniPkt(400, boxes)); // client also highlights ores
     }
 
-    public static void setGiant(ServerPlayer p, boolean on) {
-        PowerData.tag(p).putBoolean("giant", on);
-        mod(p, ForgeMod.BLOCK_REACH.get(), on, 4);
-        mod(p, ForgeMod.ENTITY_REACH.get(), on, 4);
-        mod(p, Attributes.ATTACK_DAMAGE, on, 8);
+    private static void scale(ServerPlayer p, int a) {
+        float cur = ScaleState.get(p);
+        if (cur == 1f && !spend(p, 15)) return;
+        if (a == 0) applyScale(p, cur > 1f ? 1f : 3f);       // giant
+        else if (a == 1) applyScale(p, cur < 1f ? 1f : 0.25f); // tiny
+        else applyScale(p, 1f);
+    }
+
+    /** Real scaling: hitbox + eye height through EntityEvent.Size, model through RenderPlayerEvent (client). */
+    public static void applyScale(ServerPlayer p, float s) {
+        PowerData.tag(p).putFloat("scale", s);
+        boolean big = s > 1f;
+        mod(p, ForgeMod.BLOCK_REACH.get(), big, 4);
+        mod(p, ForgeMod.ENTITY_REACH.get(), big, 4);
+        mod(p, Attributes.ATTACK_DAMAGE, big, 8);
+        mod(p, ForgeMod.STEP_HEIGHT_ADDITION.get(), big, 2.0);
+        p.refreshDimensions();
+        broadcastScale(p);
+    }
+
+    public static void broadcastScale(ServerPlayer p) {
+        Net.CH.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> p), new Net.ScalePkt(p.getUUID(), ScaleState.get(p)));
     }
 
     private static void mod(ServerPlayer p, Attribute a, boolean on, double v) {
@@ -678,7 +744,7 @@ public final class PowerHandler {
     private static void apocalypse(ServerPlayer p, ServerLevel lv) {
         Vec3 c = aim(p, 120);
         Random r = new Random();
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0; i < (int) (30 * m(p, Power.APOCALYPSE)); i++) {
             LargeFireball f = new LargeFireball(lv, p, 0, -1, 0, 1);
             f.moveTo(c.x + r.nextInt(41) - 20, c.y + 40 + r.nextInt(30), c.z + r.nextInt(41) - 20);
             lv.addFreshEntity(f);
@@ -780,5 +846,88 @@ public final class PowerHandler {
         ServerLevel o = sp.server.overworld();
         BlockPos s = o.getSharedSpawnPos();
         tp(sp, o, Vec3.atBottomCenterOf(s));
+    }
+
+    // ------------------------------------------------------------------ ranks, achievements, pets, pocket dimension
+
+    /** Rank multiplier: x1.0 / x1.5 / x2.0 */
+    static double m(ServerPlayer p, Power pw) { return 1.0 + 0.5 * (PowerData.rank(p, pw) - 1); }
+
+    public static void upgrade(ServerPlayer p, int idx) {
+        if (idx < 0 || idx >= Power.values().length) return;
+        Power pw = Power.values()[idx];
+        if (!PowerData.unlocked(p, pw)) return;
+        int r = PowerData.rank(p, pw);
+        if (r >= 3) return;
+        int cost = GodlessConfig.UNLOCK_LEVELS.get() * r;
+        if (!PowerData.free(p)) {
+            if (p.experienceLevel < cost) { p.displayClientMessage(Component.translatable("msg.godless.need_levels", cost), true); return; }
+            p.giveExperienceLevels(-cost);
+        }
+        PowerData.setRank(p, pw, r + 1);
+        PowerData.sync(p);
+    }
+
+    static void grant(ServerPlayer p, String path) {
+        Advancement adv = p.server.getAdvancements().getAdvancement(new ResourceLocation(GodlessMod.MODID, path));
+        if (adv != null) p.getAdvancements().award(adv, "x");
+    }
+
+    private record Pet(CompoundTag nbt, long time) { }
+    private static final Map<UUID, List<Pet>> DEAD_PETS = new HashMap<>();
+
+    public static void recordPet(TamableAnimal ta) {
+        if (ta.getOwnerUUID() == null || ta.level().isClientSide) return;
+        CompoundTag n = new CompoundTag();
+        if (ta.saveAsPassenger(n))
+            DEAD_PETS.computeIfAbsent(ta.getOwnerUUID(), k -> new ArrayList<>()).add(new Pet(n, ta.level().getGameTime()));
+    }
+
+    private static void revivePets(ServerPlayer p, ServerLevel lv) {
+        List<Pet> l = DEAD_PETS.get(p.getUUID());
+        if (l == null) return;
+        long now = lv.getGameTime();
+        for (Pet pet : l) {
+            if (now - pet.time() > 6000) continue; // died within the last 5 minutes
+            CompoundTag n = pet.nbt().copy();
+            n.putFloat("Health", 20f);
+            n.putShort("DeathTime", (short) 0);
+            n.remove("UUID");
+            EntityType.create(n, lv).ifPresent(en -> {
+                en.moveTo(p.getX(), p.getY(), p.getZ());
+                if (en instanceof LivingEntity le) le.setHealth(le.getMaxHealth());
+                lv.addFreshEntity(en);
+                particles(lv, ParticleTypes.TOTEM_OF_UNDYING, en.position().add(0, 1, 0), 30, 0.4, 0.3);
+            });
+        }
+        l.clear();
+    }
+
+    /** Personal pocket dimension (godless:pocket, defined by the mod's datapack). /godless pocket toggles in/out. */
+    public static void pocket(ServerPlayer p) {
+        ServerLevel pl = p.server.getLevel(ResourceKey.create(Registries.DIMENSION, new ResourceLocation(GodlessMod.MODID, "pocket")));
+        if (pl == null) return;
+        CompoundTag t = PowerData.tag(p);
+        if (p.level() == pl && t.contains("pocketBack")) {
+            CompoundTag b = t.getCompound("pocketBack");
+            ServerLevel bl = p.server.getLevel(ResourceKey.create(Registries.DIMENSION, new ResourceLocation(b.getString("dim"))));
+            t.remove("pocketBack");
+            if (bl != null) tp(p, bl, new Vec3(b.getDouble("x"), b.getDouble("y"), b.getDouble("z")));
+            return;
+        }
+        if (p.level() == pl) return;
+        CompoundTag b = new CompoundTag();
+        b.putString("dim", p.level().dimension().location().toString());
+        b.putDouble("x", p.getX()); b.putDouble("y", p.getY()); b.putDouble("z", p.getZ());
+        t.put("pocketBack", b);
+        int h = p.getUUID().hashCode();
+        BlockPos o = new BlockPos((h & 0xFF) * 128, 64, ((h >> 8) & 0xFF) * 128);
+        if (!pl.getBlockState(o.below()).is(Blocks.POLISHED_BLACKSTONE_BRICKS)) {
+            for (int x = -10; x <= 10; x++) for (int z = -10; z <= 10; z++)
+                pl.setBlock(o.offset(x, -1, z), Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState(), 2);
+            for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2)
+                pl.setBlock(o.offset(10 * sx, -1, 10 * sz), Blocks.SEA_LANTERN.defaultBlockState(), 2);
+        }
+        tp(p, pl, new Vec3(o.getX() + 0.5, o.getY(), o.getZ() + 0.5));
     }
 }

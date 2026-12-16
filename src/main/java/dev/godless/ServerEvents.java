@@ -3,17 +3,24 @@ package dev.godless;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import net.minecraft.commands.Commands;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityEvent;
 import net.minecraftforge.event.entity.EntityTeleportEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
 @Mod.EventBusSubscriber(modid = GodlessMod.MODID)
@@ -27,16 +34,43 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void serverTick(TickEvent.ServerTickEvent e) {
-        if (e.phase == TickEvent.Phase.END && ++ticks % 20 == 0 && ServerLifecycleHooks.getCurrentServer() != null)
-            AllyManager.tick(ServerLifecycleHooks.getCurrentServer());
+        if (e.phase != TickEvent.Phase.END || ++ticks % 20 != 0 || ServerLifecycleHooks.getCurrentServer() == null) return;
+        AllyManager.tick(ServerLifecycleHooks.getCurrentServer());
+        for (ServerLevel l : ServerLifecycleHooks.getCurrentServer().getAllLevels()) CageManager.get(l).tick(l);
+    }
+
+    /** Phasing: noPhysics must be set after Player.tick() resets it and before movement is applied. */
+    @SubscribeEvent
+    public static void livingTick(LivingEvent.LivingTickEvent e) {
+        if (!(e.getEntity() instanceof Player p)) return;
+        if (p.level().isClientSide) {
+            if (ClientState.phase && p.isControlledByLocalInstance()) p.noPhysics = true;
+        } else if (PowerData.tag(p).getBoolean("phase")) p.noPhysics = true;
+    }
+
+    /** Real hitbox/eye-height scaling for Scale. */
+    @SubscribeEvent
+    public static void size(EntityEvent.Size e) {
+        if (e.getEntity() instanceof Player p) {
+            float s = ScaleState.get(p);
+            if (s != 1f) {
+                e.setNewSize(e.getNewSize().scale(s));
+                e.setNewEyeHeight(e.getNewEyeHeight() * s);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void track(PlayerEvent.StartTracking e) {
+        if (e.getTarget() instanceof ServerPlayer target && e.getEntity() instanceof ServerPlayer viewer)
+            Net.CH.send(PacketDistributor.PLAYER.with(() -> viewer), new Net.ScalePkt(target.getUUID(), ScaleState.get(target)));
     }
 
     @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent e) {
         if (e.getEntity() instanceof ServerPlayer p) {
             PowerHandler.disablePhase(p);
-            CompoundTag t = PowerData.tag(p);
-            if (t.getBoolean("giant")) PowerHandler.setGiant(p, true);
+            PowerHandler.applyScale(p, ScaleState.get(p));
             PowerData.sync(p);
         }
     }
@@ -49,22 +83,27 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void clone(PlayerEvent.Clone e) {
         CompoundTag old = e.getOriginal().getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).copy();
-        // transient states do not survive death
         CompoundTag g = old.getCompound("godless");
-        for (String k : new String[]{"cel", "elec", "dive", "phase", "sonic", "giant", "frost", "ginv"}) g.remove(k);
+        for (String k : new String[]{"cel", "elec", "dive", "phase", "sonic", "scale", "frost", "ginv"}) g.remove(k);
         e.getEntity().getPersistentData().put(Player.PERSISTED_NBT_TAG, old);
     }
 
     @SubscribeEvent
     public static void respawn(PlayerEvent.PlayerRespawnEvent e) {
-        if (e.getEntity() instanceof ServerPlayer p) PowerData.sync(p);
+        if (e.getEntity() instanceof ServerPlayer p) {
+            PowerData.sync(p);
+            PowerHandler.broadcastScale(p);
+        }
     }
 
-    /** Auto-rewind: dying with an active time mark turns time back instead. */
     @SubscribeEvent
     public static void death(LivingDeathEvent e) {
         if (e.getEntity() instanceof ServerPlayer p && PowerData.unlocked(p, Power.TIME)
-                && PowerData.tag(p).contains("mark") && PowerHandler.rewind(p)) e.setCanceled(true);
+                && PowerData.tag(p).contains("mark") && PowerHandler.rewind(p)) {
+            e.setCanceled(true);
+            return;
+        }
+        if (e.getEntity() instanceof TamableAnimal ta && ta.isTame()) PowerHandler.recordPet(ta);
     }
 
     @SubscribeEvent
@@ -75,10 +114,22 @@ public final class ServerEvents {
             e.setCanceled(true);
     }
 
-    /** Prisoners can't ender-pearl / chorus / /tp out of the cell. */
     @SubscribeEvent
     public static void teleport(EntityTeleportEvent e) {
         if (e.getEntity().getTags().contains(PowerHandler.PRISONER_TAG)) e.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public static void breakBlock(BlockEvent.BreakEvent e) {
+        if (e.getLevel() instanceof ServerLevel lv && CageManager.get(lv).isProtected(e.getPos())) e.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public static void explosion(ExplosionEvent.Detonate e) {
+        if (e.getLevel() instanceof ServerLevel lv) {
+            CageManager cm = CageManager.get(lv);
+            e.getAffectedBlocks().removeIf(cm::isProtected);
+        }
     }
 
     @SubscribeEvent
@@ -91,9 +142,14 @@ public final class ServerEvents {
                             PowerData.sync(p);
                             return 1;
                         })))
+                .then(Commands.literal("pocket").executes(c -> {
+                    PowerHandler.pocket(c.getSource().getPlayerOrException());
+                    return 1;
+                }))
                 .then(Commands.literal("free").requires(s -> s.hasPermission(2)).executes(c -> {
                     for (ServerPlayer sp : c.getSource().getServer().getPlayerList().getPlayers())
                         if (sp.getTags().contains(PowerHandler.PRISONER_TAG)) PowerHandler.freePlayer(sp);
+                    for (ServerLevel l : c.getSource().getServer().getAllLevels()) CageManager.get(l).releaseAll(l);
                     return 1;
                 })));
     }

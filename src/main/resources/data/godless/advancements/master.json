@@ -1,0 +1,22 @@
+{
+ "display": {
+  "icon": {
+   "item": "minecraft:dragon_egg"
+  },
+  "title": {
+   "translate": "advancement.godless.master"
+  },
+  "description": {
+   "translate": "advancement.godless.master.desc"
+  },
+  "frame": "challenge",
+  "show_toast": true,
+  "announce_to_chat": false
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "godless:root"
+}

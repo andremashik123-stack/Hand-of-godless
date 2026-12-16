@@ -1,0 +1,22 @@
+{
+ "display": {
+  "icon": {
+   "item": "minecraft:sunflower"
+  },
+  "title": {
+   "translate": "advancement.godless.celestial"
+  },
+  "description": {
+   "translate": "advancement.godless.celestial.desc"
+  },
+  "frame": "goal",
+  "show_toast": true,
+  "announce_to_chat": false
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "godless:root"
+}

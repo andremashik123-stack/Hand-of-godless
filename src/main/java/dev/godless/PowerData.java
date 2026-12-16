@@ -31,6 +31,19 @@ public final class PowerData {
         t.putInt("mask", t.getInt("mask") | (1 << pw.ordinal()));
     }
 
+    /** Rank 1..3, two bits per power. */
+    public static int rank(Player p, Power pw) {
+        return Math.min(3, (int) ((tag(p).getLong("ranks") >> (2 * pw.ordinal())) & 3) + 1);
+    }
+
+    public static void setRank(Player p, Power pw, int rank) {
+        CompoundTag t = tag(p);
+        long r = t.getLong("ranks");
+        r &= ~(3L << (2 * pw.ordinal()));
+        r |= ((long) (Math.max(1, Math.min(3, rank)) - 1)) << (2 * pw.ordinal());
+        t.putLong("ranks", r);
+    }
+
     public static Power selected(Player p) {
         CompoundTag t = tag(p);
         int i = t.contains("sel") ? t.getInt("sel") : -1;
@@ -46,8 +59,9 @@ public final class PowerData {
 
     public static void sync(ServerPlayer p) {
         Power s = selected(p);
+        CompoundTag t = tag(p);
         Net.CH.send(PacketDistributor.PLAYER.with(() -> p),
                 new Net.Sync(mask(p), s == null ? -1 : s.ordinal(), isOp(p) ? GodlessConfig.MAX_ENERGY.get() : energy(p),
-                        GodlessConfig.MAX_ENERGY.get(), isOp(p)));
+                        GodlessConfig.MAX_ENERGY.get(), isOp(p), t.getInt("cel"), t.getBoolean("phase"), t.getLong("ranks")));
     }
 }

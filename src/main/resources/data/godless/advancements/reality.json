@@ -1,0 +1,22 @@
+{
+ "display": {
+  "icon": {
+   "item": "minecraft:ender_eye"
+  },
+  "title": {
+   "translate": "advancement.godless.reality"
+  },
+  "description": {
+   "translate": "advancement.godless.reality.desc"
+  },
+  "frame": "goal",
+  "show_toast": true,
+  "announce_to_chat": false
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "godless:root"
+}

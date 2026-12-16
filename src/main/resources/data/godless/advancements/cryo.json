@@ -1,0 +1,22 @@
+{
+ "display": {
+  "icon": {
+   "item": "minecraft:blue_ice"
+  },
+  "title": {
+   "translate": "advancement.godless.cryo"
+  },
+  "description": {
+   "translate": "advancement.godless.cryo.desc"
+  },
+  "frame": "goal",
+  "show_toast": true,
+  "announce_to_chat": false
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "godless:root"
+}

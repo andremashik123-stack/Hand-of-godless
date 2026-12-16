@@ -1,0 +1,22 @@
+{
+ "display": {
+  "icon": {
+   "item": "minecraft:spyglass"
+  },
+  "title": {
+   "translate": "advancement.godless.omni"
+  },
+  "description": {
+   "translate": "advancement.godless.omni.desc"
+  },
+  "frame": "goal",
+  "show_toast": true,
+  "announce_to_chat": false
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "godless:root"
+}

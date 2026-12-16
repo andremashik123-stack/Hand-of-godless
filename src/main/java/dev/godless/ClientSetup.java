@@ -53,7 +53,7 @@ public final class ClientSetup {
             KeyMapping[] ks = {A, B, C};
             for (int i = 0; i < 3; i++) {
                 boolean d = mc.screen == null && ks[i].isDown();
-                if (d != last[i]) { last[i] = d; Net.CH.sendToServer(new Net.Action(0, i, d)); }
+                if (d != last[i]) { last[i] = d; ClientHooks.send(new Net.Action(0, i, d)); }
             }
             while (WHEEL.consumeClick()) if (mc.screen == null) mc.setScreen(new PowerScreen());
         }
