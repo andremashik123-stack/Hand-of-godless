@@ -12,6 +12,7 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityEvent;
 import net.minecraftforge.event.entity.EntityTeleportEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
@@ -98,6 +99,11 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void death(LivingDeathEvent e) {
+        if (e.getEntity() instanceof ServerPlayer ip && PowerHandler.immortal(ip)) {
+            e.setCanceled(true);
+            ip.setHealth(ip.getMaxHealth());
+            return;
+        }
         if (e.getEntity() instanceof ServerPlayer p && PowerData.unlocked(p, Power.TIME)
                 && PowerData.tag(p).contains("mark") && PowerHandler.rewind(p)) {
             e.setCanceled(true);
@@ -119,9 +125,23 @@ public final class ServerEvents {
         if (e.getEntity().getTags().contains(PowerHandler.PRISONER_TAG)) e.setCanceled(true);
     }
 
+    /** While anything is cuffed by Shackles, its owner cannot be hurt at all. */
+    @SubscribeEvent
+    public static void attack(LivingAttackEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p && PowerHandler.immortal(p)) e.setCanceled(true);
+    }
+
     @SubscribeEvent
     public static void breakBlock(BlockEvent.BreakEvent e) {
-        if (e.getLevel() instanceof ServerLevel lv && CageManager.get(lv).isProtected(e.getPos())) e.setCanceled(true);
+        if (!(e.getLevel() instanceof ServerLevel lv)) return;
+        if (CageManager.get(lv).isProtected(e.getPos())) e.setCanceled(true);
+        else if (lv.dimension() == PowerHandler.PRISON_DIM && !PowerData.free(e.getPlayer())) e.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public static void placeBlock(BlockEvent.EntityPlaceEvent e) {
+        if (e.getLevel() instanceof ServerLevel lv && lv.dimension() == PowerHandler.PRISON_DIM
+                && !(e.getEntity() instanceof Player p && PowerData.free(p))) e.setCanceled(true);
     }
 
     @SubscribeEvent
@@ -129,6 +149,7 @@ public final class ServerEvents {
         if (e.getLevel() instanceof ServerLevel lv) {
             CageManager cm = CageManager.get(lv);
             e.getAffectedBlocks().removeIf(cm::isProtected);
+            if (lv.dimension() == PowerHandler.PRISON_DIM) e.getAffectedBlocks().clear();
         }
     }
 

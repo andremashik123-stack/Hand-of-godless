@@ -13,8 +13,22 @@ import java.util.*;
 public final class AllyManager {
     public record AllyInfo(UUID owner, long expire, boolean isClone) { }
     public static final Map<UUID, AllyInfo> ALLIES = new HashMap<>();
+    /** Mobs frozen in time (NoAI) until the given game time. */
+    public static final Map<UUID, Long> FROZEN = new HashMap<>();
 
     public static void tick(MinecraftServer s) {
+        Iterator<Map.Entry<UUID, Long>> fi = FROZEN.entrySet().iterator();
+        while (fi.hasNext()) {
+            Map.Entry<UUID, Long> fe = fi.next();
+            Entity fe2 = null;
+            ServerLevel fl = null;
+            for (ServerLevel l : s.getAllLevels()) {
+                fe2 = l.getEntity(fe.getKey());
+                if (fe2 != null) { fl = l; break; }
+            }
+            if (fe2 == null || !fe2.isAlive()) { fi.remove(); continue; }
+            if (fl.getGameTime() >= fe.getValue()) { if (fe2 instanceof Mob fm) fm.setNoAi(false); fi.remove(); }
+        }
         Iterator<Map.Entry<UUID, AllyInfo>> it = ALLIES.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<UUID, AllyInfo> en = it.next();

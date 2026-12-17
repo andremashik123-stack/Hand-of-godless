@@ -1,11 +1,13 @@
-# Hand of Godless (Forge 1.20.1) - client mod
+# Hand of Godless (Forge 1.20.1) - by TG:@AstraKwka
 
-Put the jar into the `mods` folder of your client. Singleplayer / LAN host works with the client install alone.
-On a dedicated server the mod must be installed on the server too (powers run server-side); without it the mod
-loads harmlessly and powers are inactive.
+Client mod: put the jar into `mods`. Singleplayer / LAN host works with the client install alone;
+on a dedicated server the mod must be installed on the server too.
 
-Build: JDK 17; copy `gradlew`, `gradlew.bat`, `gradle/` from the Forge 1.20.1 MDK (or `gradle wrapper`), then `./gradlew build`.
+Every power has exactly 3 abilities on R / G / H (see the tooltip in the power wheel, middle mouse).
+Click = select/unlock (30 levels), Shift+click = upgrade rank I-III.
 
-Controls: R / G / H = actions of the selected power (tooltips in the menu). Middle mouse = power menu
-(click = select/unlock for 30 levels, Shift+click = upgrade rank I-III). `/godless pocket` = personal pocket dimension.
-`/godless op true` = unlimited energy and all powers. Config: godless-common.toml.
+Dimensions: `godless:prison` (huge 3-tier prison, 60 cells, unbreakable for non-admins) and `godless:pocket`.
+They come from the mod's datapack - create a NEW world (or enable the mod before the world is created).
+
+Commands: `/godless pocket`, `/godless op true|false`, `/godless free` (release everyone, remove cages).
+Config: `godless-common.toml`.

@@ -62,6 +62,6 @@ public final class PowerData {
         CompoundTag t = tag(p);
         Net.CH.send(PacketDistributor.PLAYER.with(() -> p),
                 new Net.Sync(mask(p), s == null ? -1 : s.ordinal(), isOp(p) ? GodlessConfig.MAX_ENERGY.get() : energy(p),
-                        GodlessConfig.MAX_ENERGY.get(), isOp(p), t.getInt("cel"), t.getBoolean("phase"), t.getLong("ranks")));
+                        GodlessConfig.MAX_ENERGY.get(), isOp(p), t.getInt("cel"), t.getBoolean("phase"), t.getLong("ranks"), PowerHandler.immortal(p)));
     }
 }

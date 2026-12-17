@@ -108,7 +108,7 @@ public final class ClientRender {
 
     @SubscribeEvent
     public static void loggedOut(ClientPlayerNetworkEvent.LoggingOut e) {
-        DECALS.clear(); CACHE.clear(); ORES.clear();
+        DECALS.clear(); CACHE.clear(); ORES.clear(); FxClient.ITEMS.clear();
         ClientState.reset();
         setSky(0);
     }
@@ -159,7 +159,7 @@ public final class ClientRender {
         if (mc.level == null) return;
         // Stage is a class (not an enum) in Forge 1.20.1, so compare instances
         if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) renderDecals(e, mc);
-        else if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) { renderOmni(e, mc); renderHeld(e); }
+        else if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) { renderOmni(e, mc); renderHeld(e); FxClient.render(e.getPoseStack(), e.getCamera(), e.getPartialTick()); }
     }
 
     /** Burnt black silhouette of the erased mob: its real model, flattened onto the wall/floor and drawn pure black. */

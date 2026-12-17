@@ -28,6 +28,7 @@ public final class Net {
         CH.registerMessage(i++, ShadowPkt.class, ShadowPkt::write, ShadowPkt::read, ShadowPkt::handle);
         CH.registerMessage(i++, OmniPkt.class, OmniPkt::write, OmniPkt::read, OmniPkt::handle);
         CH.registerMessage(i++, ScalePkt.class, ScalePkt::write, ScalePkt::read, ScalePkt::handle);
+        CH.registerMessage(i++, FxPkt.class, FxPkt::write, FxPkt::read, FxPkt::handle);
     }
 
     /** type 0 = key state (a = key 0..2), 1 = select (a = power), 2 = unlock, 3 = upgrade rank */
@@ -50,18 +51,18 @@ public final class Net {
         }
     }
 
-    public record Sync(int mask, int sel, float energy, float max, boolean op, int cel, boolean phase, long ranks) {
+    public record Sync(int mask, int sel, float energy, float max, boolean op, int cel, boolean phase, long ranks, boolean imm) {
         static void write(Sync m, FriendlyByteBuf b) {
             b.writeInt(m.mask); b.writeInt(m.sel); b.writeFloat(m.energy); b.writeFloat(m.max);
-            b.writeBoolean(m.op); b.writeInt(m.cel); b.writeBoolean(m.phase); b.writeLong(m.ranks);
+            b.writeBoolean(m.op); b.writeInt(m.cel); b.writeBoolean(m.phase); b.writeLong(m.ranks); b.writeBoolean(m.imm);
         }
         static Sync read(FriendlyByteBuf b) {
-            return new Sync(b.readInt(), b.readInt(), b.readFloat(), b.readFloat(), b.readBoolean(), b.readInt(), b.readBoolean(), b.readLong());
+            return new Sync(b.readInt(), b.readInt(), b.readFloat(), b.readFloat(), b.readBoolean(), b.readInt(), b.readBoolean(), b.readLong(), b.readBoolean());
         }
         static void handle(Sync m, Supplier<NetworkEvent.Context> c) {
             c.get().enqueueWork(() -> {
                 ClientState.mask = m.mask; ClientState.sel = m.sel; ClientState.energy = m.energy; ClientState.max = m.max;
-                ClientState.op = m.op; ClientState.cel = m.cel; ClientState.phase = m.phase; ClientState.ranks = m.ranks;
+                ClientState.op = m.op; ClientState.cel = m.cel; ClientState.phase = m.phase; ClientState.ranks = m.ranks; ClientState.imm = m.imm;
             });
             c.get().setPacketHandled(true);
         }
@@ -107,6 +108,22 @@ public final class Net {
         static ScalePkt read(FriendlyByteBuf b) { return new ScalePkt(b.readUUID(), b.readFloat()); }
         static void handle(ScalePkt m, Supplier<NetworkEvent.Context> c) {
             c.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHooks.scale(m)));
+            c.get().setPacketHandled(true);
+        }
+    }
+
+    /** Visual effect request (see Fx). a = first point, b = second point / extra params. */
+    public record FxPkt(int type, double x, double y, double z, double x2, double y2, double z2, int rgb, float size, int life) {
+        static void write(FxPkt m, FriendlyByteBuf b) {
+            b.writeInt(m.type); b.writeDouble(m.x); b.writeDouble(m.y); b.writeDouble(m.z);
+            b.writeDouble(m.x2); b.writeDouble(m.y2); b.writeDouble(m.z2); b.writeInt(m.rgb); b.writeFloat(m.size); b.writeInt(m.life);
+        }
+        static FxPkt read(FriendlyByteBuf b) {
+            return new FxPkt(b.readInt(), b.readDouble(), b.readDouble(), b.readDouble(), b.readDouble(), b.readDouble(), b.readDouble(),
+                    b.readInt(), b.readFloat(), b.readInt());
+        }
+        static void handle(FxPkt m, Supplier<NetworkEvent.Context> c) {
+            c.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHooks.fx(m)));
             c.get().setPacketHandled(true);
         }
     }

@@ -10,6 +10,8 @@ public final class ClientHooks {
         ClientRender.addDecal(new ClientRender.Decal(m.dim(), m.type(), m.x(), m.y(), m.z(), m.yaw(), m.nx(), m.ny(), m.nz()));
     }
 
+    public static void fx(Net.FxPkt m) { FxClient.add(m); }
+
     public static void omni(Net.OmniPkt m) {
         ClientState.omniTicks = m.ticks();
         ClientRender.structures = m.boxes();
