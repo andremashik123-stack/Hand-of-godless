@@ -121,5 +121,6 @@
  "power.godless.shackles.hint": "R: cuff / uncuff target (you become immortal) · G: hurl cuffed · H: crush cuffed",
  "power.godless.shackles": "Shackles",
  "advancement.godless.shackles": "Shackles",
- "advancement.godless.shackles.desc": "Unlock this power"
+ "advancement.godless.shackles.desc": "Unlock this power",
+ "msg.godless.cant_prison": "Cannot jail this target."
 }

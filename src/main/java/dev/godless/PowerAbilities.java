@@ -47,6 +47,9 @@ final class PowerAbilities {
         ServerLevel lv = p.serverLevel();
         CompoundTag t = PowerData.tag(p);
         int col = PowerStyle.color(pw.ordinal());
+        boolean free = (a == 0 && (pw == Power.TIME || pw == Power.SUPERSPEED || pw == Power.HEAT || pw == Power.SONIC || pw == Power.GRAVITY))
+                || (a == 1 && (pw == Power.GRAVITY || pw == Power.CRYO)) || (a == 2 && pw == Power.CLONES);
+        if (free) PowerHandler.cast(p, pw);
         switch (pw) {
             case CELESTIAL -> cel(p, lv, t, a, col);
             case TIME -> tim(p, lv, t, a, col);
@@ -1008,8 +1011,16 @@ final class PowerAbilities {
             Fx.sphere(lv, c, col, 3f, 14);
             particles(lv, ParticleTypes.PORTAL, c, 60, 0.4, 0.5);
             Entity moved = tp(e, pl, cell);
+            if (moved == null) {
+                e.getPersistentData().remove("godless_jailer");
+                p.displayClientMessage(Component.translatable("msg.godless.cant_prison"), true);
+                return;
+            }
+            moved.getPersistentData().putUUID("godless_jailer", p.getUUID());
             if (moved instanceof Mob m) m.setPersistenceRequired();
             Fx.pillar(pl, cell, col, 8, 1f, 24);
+            Fx.sphere(pl, cell.add(0, 1, 0), col, 3f, 16);
+            Fx.vring(pl, cell.add(0, 1, 0), new Vec3(0, 1, 0), col, 2.5f, 20);
         } else {
             List<Entity> list = new ArrayList<>();
             for (Entity e : pl.getAllEntities()) {

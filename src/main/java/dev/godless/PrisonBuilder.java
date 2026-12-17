@@ -49,6 +49,8 @@ public final class PrisonBuilder {
     }
 
     public static void ensure(ServerLevel pl) {
+        // keep the whole prison loaded so you can jail things from ANY dimension and prisoners never unload/vanish
+        for (int cx = -2; cx <= 1; cx++) for (int cz = -2; cz <= 1; cz++) pl.setChunkForced(cx, cz, true);
         if (pl.getBlockState(ORIGIN.offset(0, -1, 0)).is(Blocks.CHISELED_POLISHED_BLACKSTONE)) return;
         build(pl);
     }

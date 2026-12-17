@@ -121,5 +121,6 @@
  "power.godless.shackles.hint": "R: заковать/освободить цель (вы бессмертны) · G: швырнуть закованных · H: раздавить закованных",
  "power.godless.shackles": "Кандалы",
  "advancement.godless.shackles": "Кандалы",
- "advancement.godless.shackles.desc": "Откройте эту силу"
+ "advancement.godless.shackles.desc": "Откройте эту силу",
+ "msg.godless.cant_prison": "Эту цель нельзя посадить в тюрьму."
 }

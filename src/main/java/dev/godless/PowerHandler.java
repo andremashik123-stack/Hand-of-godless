@@ -127,9 +127,13 @@ public final class PowerHandler {
     /** Spend energy and play the generic cast sigil under the caster. */
     static boolean use(ServerPlayer p, float cost) {
         if (!spend(p, cost)) return false;
-        Power sel = PowerData.selected(p);
-        if (sel != null) Fx.sigil(p.serverLevel(), p.position().add(0, 0.05, 0), PowerStyle.color(sel.ordinal()), 2.2f, 22);
+        cast(p, PowerData.selected(p));
         return true;
+    }
+
+    /** Power-specific cast signature (see FxPresets). */
+    static void cast(ServerPlayer p, Power pw) {
+        if (pw != null) FxPresets.cast(p.serverLevel(), pw, p.position(), 1f);
     }
 
     /** Rank multiplier: x1.0 / x1.5 / x2.0 */
